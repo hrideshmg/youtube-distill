@@ -1,15 +1,20 @@
 import asyncio
+import os
 import re
 import sqlite3
 from pathlib import Path
 
 import markdown
+import sentry_sdk
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from yt_dlp.extractor.youtube import YoutubeIE
 
 from app import pipeline
+
+# No-op when SENTRY_DSN is unset, so local runs send nothing.
+sentry_sdk.init(dsn=os.environ.get("SENTRY_DSN"))
 
 JOBS_DIR = Path("data/jobs")
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
@@ -158,6 +163,12 @@ async def _run(video_id: str):
             video_id, status="done", markdown=md, title=info.get("title"), thumbnail=info.get("thumbnail")
         )
     except Exception as e:
+        # Handled here, so Sentry's FastAPI integration never sees it.
+        row = db.execute("SELECT step FROM jobs WHERE video_id = ?", (video_id,)).fetchone()
+        with sentry_sdk.new_scope() as scope:
+            scope.set_tag("video_id", video_id)
+            scope.set_tag("step", row["step"] if row else None)
+            sentry_sdk.capture_exception(e)
         update_job(video_id, status="error", error=str(e) or type(e).__name__)
 
 

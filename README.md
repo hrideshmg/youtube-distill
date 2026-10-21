@@ -15,6 +15,8 @@ Open http://localhost:8000.
 
 The model defaults to `gpt-6-luna`; set `OPENAI_MODEL` to override.
 
+Set `SENTRY_DSN` (e.g. in `.env`) to report errors to Sentry; unset, nothing is sent.
+
 ### YouTube cookies
 
 If YouTube answers "Sign in to confirm you're not a bot" (common on server IPs), give yt-dlp logged-in cookies:
