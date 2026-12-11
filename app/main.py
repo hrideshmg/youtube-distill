@@ -1,4 +1,6 @@
 import asyncio
+import html
+import json
 import os
 import re
 import sqlite3
@@ -7,6 +9,7 @@ from pathlib import Path
 import markdown
 import sentry_sdk
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from yt_dlp.extractor.youtube import YoutubeIE
@@ -170,6 +173,82 @@ async def _run(video_id: str):
             scope.set_tag("step", row["step"] if row else None)
             sentry_sdk.capture_exception(e)
         update_job(video_id, status="error", error=str(e) or type(e).__name__)
+
+
+SITE = "https://ytdistill.hrideshmg.com"
+
+
+def _description(article_html: str) -> str:
+    # First real paragraph as plain text (skips figure-only paragraphs), cut at a word near 155 chars.
+    for p in re.findall(r"<p>(.*?)</p>", article_html, re.S):
+        text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", p)).split())
+        if len(text) > 40:
+            return text if len(text) <= 155 else text[:155].rsplit(" ", 1)[0] + "…"
+    return ""
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index(v: str | None = None):
+    # Same page as before, but an article link (/?v=ID) arrives with its own title,
+    # description, canonical and article text, so crawlers don't need to run JS.
+    # The page script still polls and re-renders it (maths, TOC) as it always did.
+    page = Path("static/index.html").read_text()
+    if not v:
+        return page
+    row = db.execute("SELECT markdown, title, thumbnail FROM jobs WHERE video_id = ?", (v,)).fetchone()
+    if not row or not row["markdown"]:
+        # Unknown or not finished yet: the script shows progress or the error; keep it out of the index.
+        noindex = page.replace("<head>", '<head>\n  <meta name="robots" content="noindex">', 1)
+        return HTMLResponse(noindex, status_code=200 if row else 404)
+
+    md = row["markdown"]
+    article_html = render_markdown(md)
+    heading = m.group(1).strip() if (m := re.match(r"#\s+(.+)", md)) else (row["title"] or v)
+    title = html.escape(f"{heading} | youtube-distill")
+    desc = html.escape(_description(article_html))
+    url = f"{SITE}/?v={html.escape(v)}"
+    ld = {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": heading,
+        "description": _description(article_html),
+        "url": url,
+        "isBasedOn": f"https://www.youtube.com/watch?v={v}",
+    }
+    if row["thumbnail"]:
+        ld["image"] = row["thumbnail"]
+    # </ inside JSON would end the script tag early.
+    ld_json = json.dumps(ld).replace("</", "<\\/")
+
+    for old, new in [
+        (re.search(r"<title>.*?</title>", page).group(0), f"<title>{title}</title>"),
+        (re.search(r'<meta name="description" content="[^"]*">', page).group(0),
+         f'<meta name="description" content="{desc}">'),
+        (re.search(r'<meta property="og:title" content="[^"]*">', page).group(0),
+         f'<meta property="og:title" content="{html.escape(heading)}">'),
+        (re.search(r'<meta property="og:description" content="[^"]*">', page).group(0),
+         f'<meta property="og:description" content="{desc}">'),
+        ('<meta property="og:type" content="website">', '<meta property="og:type" content="article">'),
+        (f'<meta property="og:url" content="{SITE}/">', f'<meta property="og:url" content="{url}">'),
+        (f'<link rel="canonical" href="{SITE}/">',
+         f'<link rel="canonical" href="{url}">\n  <script type="application/ld+json">{ld_json}</script>'),
+        ('<section id="about">', '<section id="about" hidden>'),
+        ('<article id="article" hidden></article>', f'<article id="article">{article_html}</article>'),
+    ]:
+        page = page.replace(old, new, 1)
+    return page
+
+
+@app.get("/sitemap.xml")
+async def sitemap():
+    # Every finished article, including ones whose last regenerate failed (they still show the old one).
+    rows = db.execute("SELECT video_id, updated_at FROM jobs WHERE markdown IS NOT NULL ORDER BY updated_at DESC")
+    urls = [f"<url><loc>{SITE}/</loc></url>"] + [
+        f"<url><loc>{SITE}/?v={html.escape(r['video_id'])}</loc><lastmod>{r['updated_at'][:10]}</lastmod></url>"
+        for r in rows
+    ]
+    body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    return Response(body + "\n".join(urls) + "\n</urlset>\n", media_type="application/xml")
 
 
 app.mount("/files", StaticFiles(directory=JOBS_DIR), name="files")

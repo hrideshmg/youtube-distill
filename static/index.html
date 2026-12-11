@@ -3,17 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>youtube-distill</title>
-  <meta name="description" content="Turn an educational YouTube video into a standalone article.">
+  <title>YouTube Video to Article, with Screenshots | youtube-distill</title>
+  <meta name="description" content="Paste a YouTube link and get the transcript rewritten as a readable article, with headings, equations and screenshots from the video. Works on lectures and tutorials. No sign-up.">
+  <link rel="canonical" href="https://ytdistill.hrideshmg.com/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ytdistill.hrideshmg.com/">
   <meta property="og:site_name" content="youtube-distill">
-  <meta property="og:title" content="youtube-distill">
-  <meta property="og:description" content="Turn an educational YouTube video into a standalone article.">
+  <meta property="og:title" content="Turn a YouTube video into an article you can read">
+  <meta property="og:description" content="Paste a YouTube lecture or tutorial link and get a readable article with headings, equations and screenshots from the video.">
   <meta property="og:image" content="https://ytdistill.hrideshmg.com/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
+  <!-- Lets Google show "youtube-distill" as the site name in results. -->
+  <script type="application/ld+json">
+    {"@context": "https://schema.org", "@type": "WebSite", "name": "youtube-distill", "url": "https://ytdistill.hrideshmg.com/"}
+  </script>
   <!-- oat 0.8.0, vendored (pre-v1, so pinned deliberately) -->
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/oat.min.css">
@@ -50,6 +58,9 @@
       #toc { right: auto; left: calc(50% + 23rem + 2rem); width: 16rem; }
       main { margin-right: auto; }
     }
+    #about { margin-top: 3rem; line-height: 1.6; }
+    #about h2 { font-size: 1.15rem; margin-top: 2rem; }
+    #about h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; }
     #article { margin-top: 1rem; line-height: 1.7; }
     #regenerate { margin-top: 2rem; }
     #article .arithmatex { overflow-x: auto; }
@@ -62,13 +73,38 @@
 <body>
   <main>
     <nav><a href="/">New</a><a href="/history.html">History</a><button id="theme-toggle" type="button"></button></nav>
-    <h1>youtube-distill</h1>
-    <p class="text-light">Turn an educational YouTube video into a readable article.</p>
+    <h1>Turn a YouTube video into an article you can read</h1>
+    <p class="text-light">Paste a lecture, tutorial or talk. Instead of a raw transcript, you get written notes with screenshots of the slides and diagrams that matter.</p>
 
     <form id="form">
-      <input id="url" type="url" required placeholder="https://www.youtube.com/watch?v=…">
+      <input id="url" type="url" required placeholder="https://www.youtube.com/watch?v=…" aria-label="YouTube video URL">
       <button id="submit" type="submit">Distill</button>
     </form>
+
+    <!-- Landing copy: crawlable text for search, hidden once an article is on screen. -->
+    <section id="about">
+      <h2>How it works</h2>
+      <ol>
+        <li>Paste a link to any public YouTube video that has English captions.</li>
+        <li>youtube-distill reads the video's transcript and looks through the video for frames that show what the words can't: slides, diagrams, code, the board.</li>
+        <li>You get a structured article with headings, a table of contents, rendered equations and those screenshots in place. It's saved at a link you can share.</li>
+      </ol>
+
+      <h2>What it works best on</h2>
+      <p>Educational videos: university lectures, coding tutorials, maths and science explainers, conference talks and course videos. It's for reading a video instead of watching it, or for turning a lecture into notes you can review later.</p>
+
+      <h2>Questions</h2>
+      <h3>Is this a YouTube transcript?</h3>
+      <p>It starts from one. youtube-distill pulls the video's transcript, then rewrites it into an article: filler and repetition removed, the ideas organised under headings, and screenshots added where the video shows something the speaker doesn't say out loud. If you were going to copy a transcript into your notes, this is the version you'd want to read.</p>
+      <h3>Is this a summary?</h3>
+      <p>No. It's a full write-up of the video that keeps the explanations, examples and derivations, rewritten to read as an article rather than a transcript.</p>
+      <h3>Why did my video fail?</h3>
+      <p>The video needs English captions, either uploaded by the creator or YouTube's automatic ones. Videos without captions, and private or members-only videos, can't be converted.</p>
+      <h3>Does it handle maths?</h3>
+      <p>Yes. Equations are typeset with KaTeX, so formulas from a lecture read like they would in a textbook.</p>
+      <h3>Do I need an account?</h3>
+      <p>No. Paste a link and press Distill. Past articles are listed under <a href="/history.html">History</a>.</p>
+    </section>
 
     <div id="status" role="status" aria-busy="true" hidden><span id="step"></span></div>
     <div id="error" role="alert" data-variant="error" hidden></div>
@@ -100,6 +136,7 @@
       $("video").hidden = true;
       $("toc").hidden = true;
       $("regenerate").hidden = true;
+      $("about").hidden = true;
       $("status").hidden = false;
       $("step").textContent = "Starting";
 
@@ -146,6 +183,7 @@
       lastUrl = `https://www.youtube.com/watch?v=${v}`;
       $("url").value = lastUrl;
       $("submit").disabled = true;
+      $("about").hidden = true;
       $("status").hidden = false;
       poll(v);
     }
